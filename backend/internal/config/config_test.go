@@ -132,6 +132,14 @@ func TestLoadMinOutputTokensFromEnv(t *testing.T) {
 	require.Equal(t, 16, cfg.Gateway.MinOutputTokens)
 }
 
+func TestLoadAntigravityGeminiOmitIncludeThoughtsFromEnv(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_ANTIGRAVITY_GEMINI_OMIT_INCLUDE_THOUGHTS", "true")
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.True(t, cfg.Gateway.AntigravityGeminiOmitIncludeThoughts)
+}
+
 func TestLoadGeminiSameAccountRetries(t *testing.T) {
 	resetViperWithJWTSecret(t)
 	cfg, err := Load()
@@ -478,8 +486,7 @@ func TestLoadReturnsErrorForMissingConfigFile(t *testing.T) {
 func TestLoadForBootstrapAllowsMissingJWTSecret(t *testing.T) {
 	viper.Reset()
 	t.Cleanup(viper.Reset)
-	t.Setenv("CONFIG_FILE", "")
-	t.Setenv("DATA_DIR", "")
+	useEmptyConfigFile(t)
 	t.Setenv("JWT_SECRET", "")
 
 	cfg, err := LoadForBootstrap()
@@ -1033,6 +1040,7 @@ func TestLoadJWTAccessTokenExpireMinutesFromEnv(t *testing.T) {
 
 func TestLoadDefaultDatabaseSSLMode(t *testing.T) {
 	resetViperWithJWTSecret(t)
+	useEmptyConfigFile(t)
 
 	cfg, err := Load()
 	if err != nil {
@@ -1042,6 +1050,13 @@ func TestLoadDefaultDatabaseSSLMode(t *testing.T) {
 	if cfg.Database.SSLMode != "prefer" {
 		t.Fatalf("Database.SSLMode = %q, want %q", cfg.Database.SSLMode, "prefer")
 	}
+}
+
+func useEmptyConfigFile(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("{}\n"), 0600))
+	t.Setenv("CONFIG_FILE", path)
 }
 
 func TestValidateLinuxDoFrontendRedirectURL(t *testing.T) {

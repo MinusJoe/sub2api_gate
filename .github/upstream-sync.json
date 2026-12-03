@@ -1,10 +1,9 @@
 {
   "repository": "Wei-Shaw/sub2api",
-  "version": "0.2.25",
-  "commit": "348997267d756eab5729bb6b78a275a15d18796a",
-  "previous_commit": "5c2982a81b46e2142d0143d2f83c1ce9c4da1d24",
-  "upstream_main_at_sync": "0f6671457132425d1b84f3d80536b53e02942424",
-  "method": "Three-way source merge of checksum-verified Sub2API v0.2.24 to v0.2.25; the extra upstream main commit only stamps the upstream release version. The fork release version remains independent.",
+  "version": "0.2.27",
+  "commit": "4f41f253f4422753ce7ba16f7ad7ab5d0bdf05e5",
+  "previous_commit": "348997267d756eab5729bb6b78a275a15d18796a",
+  "method": "Three-way source merge of checksum-verified upstream changes from Sub2API v0.2.25 through v0.2.27, retaining fork release and deployment settings.",
   "development_branch": "dev",
   "customizations": [
     "Current sidebar visibility switches and menu order",
@@ -25,6 +24,8 @@
     "tests": "Adapt upstream Fast flag cases to the fork forced_service_tier contract; preserve independent Ultra Fast scenarios",
     "Account repository": "Merge upstream group metadata sync with fork-managed Codex ticket, credit and account state handling",
     "OpenAI WebSocket pool": "Retain per-account TLS isolation alongside upstream identity header isolation",
+    "Scheduler account cache": "Use upstream payload deduplication while retaining the fork's atomic Codex credit revision guard",
+    "GPT-6.2 model catalog": "Verify upstream capability metadata; retain the sanitized descriptors without prompt snapshots",
     "README and release workflow": "Document Wei-Shaw/sub2api as the upstream, use this fork's release and deployment URLs, and preserve the publishing workflow"
   },
   "test_compatibility": [
@@ -44,7 +45,7 @@
       "scope": "Kimi-specific authorization and gateway integration only"
     }
   },
-  "sync_date": "2026-11-24",
+  "sync_date": "2026-12-03",
   "previous_conflict_resolution": {
     "README.md": "Retain fork documentation; update source version and image output guidance",
     "backend/cmd/server/VERSION": "Fork release version 1.1.14",
@@ -56,5 +57,5 @@
     "backend/internal/service/openai_bps_gateway.go": "Carry validated upstream cache-write TTL buckets into BPS billing",
     "backend/migrations": "Retain exact upstream filenames and checksums; migration identity uses the full filename"
   },
-  "release_version": "1.1.19"
+  "release_version": "1.1.20"
 }

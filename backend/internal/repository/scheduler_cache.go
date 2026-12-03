@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/MACOS-DO/sub4api/internal/pkg/xai"
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/redis/go-redis/v9"
 	"github.com/tidwall/gjson"
@@ -97,8 +98,8 @@ local currentMeta = revision(meta)
 if not incoming or not current or not currentMeta then return meta or false end
 local function newer(a, b) return #a > #b or (#a == #b and a > b) end
 if newer(current, incoming) or newer(currentMeta, incoming) then return meta or false end
-redis.call('SET', KEYS[1], ARGV[1])
-redis.call('SET', KEYS[2], ARGV[2])
+if full ~= ARGV[1] then redis.call('SET', KEYS[1], ARGV[1]) end
+if meta ~= ARGV[2] then redis.call('SET', KEYS[2], ARGV[2]) end
 return meta or false
 `)
 
@@ -1227,11 +1228,37 @@ func decodeCachedAccountPayload(payload string) (*service.Account, error) {
 	return &account, nil
 }
 
+// schedulerAccountCacheWrite 是一个已编码、待写入的账号载荷。
+type schedulerAccountCacheWrite struct {
+	keyID       string
+	platform    string
+	fullPayload []byte
+	metaPayload []byte
+}
+
+// schedulerCachedAccountPayload 是写前从 Redis 读回的旧载荷；present 为 false 表示键不存在。
+type schedulerCachedAccountPayload struct {
+	full        string
+	fullPresent bool
+	meta        string
+	metaPresent bool
+}
+
+// schedulerAccountCacheChange 描述一个账号相对 Redis 中旧载荷的变化。
+type schedulerAccountCacheChange struct {
+	fullChanged bool
+	metaChanged bool
+}
+
 // writeAccountIDs 分块写入整账号与精简记录，返回成功编码并写入的有序账号 ID。
-// 每块在追加下一个账号前才执行，最后一块总是非空；所涉平台的修订号追加在最后一块末尾，
-// 与最后一批精简记录同一次往返发出，且排在全部精简记录写入之后。
-// 精简记录用 SET ... GET 写入并取回旧值：旧值的平台与新平台不同时，旧平台 bucket 中可能仍缓存着该账号，
-// 全部写入完成后另行写入全局修订号。该检测尽力而为（客户端在 pipeline 内部重试时取回的可能已是本次写入的值），
+// 写入前按块读回旧载荷（完整记录与精简记录同批 MGET），只写入发生变化的账号：
+// 调度刷新反复写入相同内容时不再产生整键 SET，避免 AOF/复制放大。
+// 未变化的账号仍返回其 ID，调用方需要的成员列表不因此改变。
+// 所涉平台的修订号追加在最后一个有写入的块末尾，与最后一批精简记录同一次往返发出，
+// 且排在全部精简记录写入之后；全部未变化时不写修订号，读侧进程内缓存继续复用。
+// 读取失败时降级为原全量写（fail-open），此时用 SET ... GET 取回旧值：
+// 旧值的平台与新平台不同时，旧平台 bucket 中可能仍缓存着该账号，全部写入完成后另行写入全局修订号。
+// 该检测尽力而为（客户端在 pipeline 内部重试时取回的可能已是本次写入的值），
 // 漏检由进程内快照缓存的直接复用时长与宽限期兜底。
 // 任一块执行出错时，此前已执行的块与出错的块都可能已有精简记录生效，返回时启动后台写入全局修订号。
 func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service.Account) ([]int64, error) {
@@ -1239,46 +1266,13 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 		return nil, nil
 	}
 
-	type metaWrite struct {
-		platform string
-		previous *redis.Cmd
-	}
-	pipe := c.rdb.Pipeline()
-	accountIDs := make([]int64, 0, len(accounts))
-	platforms := make([]string, 0, 1)
-	writes := make([]metaWrite, 0, min(len(accounts), c.writeChunkSize))
-	pending := 0
-	execFailed := false
-	platformChanged := false
-	defer func() {
-		if execFailed {
-			c.scheduleGlobalAccountMetaRevision(ctx)
-		}
-	}()
-	exec := func() error {
-		cmds, err := pipe.Exec(ctx)
-		if err != nil && !errors.Is(err, redis.Nil) {
-			execFailed = true
-			return err
-		}
-		// SET ... GET 在键原本不存在时返回 redis.Nil，不算失败；其余命令的错误逐条检查。
-		for _, cmd := range cmds {
-			if cmdErr := cmd.Err(); cmdErr != nil && !errors.Is(cmdErr, redis.Nil) {
-				execFailed = true
-				return cmdErr
-			}
-		}
-		for _, write := range writes {
-			if schedulerMetaPlatformChanged(write.previous, write.platform) {
-				platformChanged = true
-			}
-		}
-		writes = writes[:0]
-		pipe = c.rdb.Pipeline()
-		pending = 0
-		return nil
+	chunkSize := c.writeChunkSize
+	if chunkSize <= 0 {
+		chunkSize = defaultSchedulerSnapshotWriteChunkSize
 	}
 
+	writes := make([]schedulerAccountCacheWrite, 0, len(accounts))
+	accountIDs := make([]int64, 0, len(accounts))
 	for _, account := range accounts {
 		fullPayload, metaPayload, err := marshalSchedulerCacheAccount(account)
 		if err != nil {
@@ -1288,34 +1282,83 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 			)
 			continue
 		}
-		if pending >= c.writeChunkSize {
-			if err := exec(); err != nil {
-				return nil, err
-			}
-		}
-
-		id := strconv.FormatInt(account.ID, 10)
-		writes = append(writes, metaWrite{
-			platform: account.Platform,
-			previous: writeSchedulerCreditProtectedAccountScript.Eval(ctx, pipe, []string{schedulerAccountKey(id), schedulerAccountMetaKey(id)}, fullPayload, metaPayload),
+		writes = append(writes, schedulerAccountCacheWrite{
+			keyID:       strconv.FormatInt(account.ID, 10),
+			platform:    account.Platform,
+			fullPayload: fullPayload,
+			metaPayload: metaPayload,
 		})
 		// Keep the hot LastUsedAt side key untouched: a lagging snapshot rebuild
 		// must not overwrite a newer scheduler update.
 		accountIDs = append(accountIDs, account.ID)
-		if !slices.Contains(platforms, account.Platform) {
-			platforms = append(platforms, account.Platform)
-		}
-		pending++
 	}
-
-	if pending == 0 {
+	if len(writes) == 0 {
 		return accountIDs, nil
 	}
-	for _, platform := range platforms {
-		pipe.Set(ctx, schedulerAccountMetaRevisionKeyForPlatform(platform), newSchedulerAccountMetaRevision(), 0)
+
+	changes, lastWriteChunk := c.planSchedulerAccountWrites(ctx, writes, chunkSize)
+	if lastWriteChunk < 0 {
+		return accountIDs, nil
 	}
-	if err := exec(); err != nil {
-		return nil, err
+
+	type metaWrite struct {
+		platform string
+		previous *redis.Cmd
+	}
+	execFailed := false
+	platformChanged := false
+	defer func() {
+		if execFailed {
+			c.scheduleGlobalAccountMetaRevision(ctx)
+		}
+	}()
+	platforms := make([]string, 0, 2)
+	for chunkIndex, start := 0, 0; start < len(writes); chunkIndex, start = chunkIndex+1, start+chunkSize {
+		end := min(start+chunkSize, len(writes))
+		chunk := writes[start:end]
+		pipe := c.rdb.Pipeline()
+		metaWrites := make([]metaWrite, 0, len(chunk))
+		queued := 0
+		for offset := range chunk {
+			change := changes[start+offset]
+			if !change.fullChanged && !change.metaChanged {
+				continue
+			}
+			write := chunk[offset]
+			metaWrites = append(metaWrites, metaWrite{
+				platform: write.platform,
+				previous: writeSchedulerCreditProtectedAccountScript.Eval(ctx, pipe, []string{schedulerAccountKey(write.keyID), schedulerAccountMetaKey(write.keyID)}, write.fullPayload, write.metaPayload),
+			})
+			queued++
+			if !slices.Contains(platforms, write.platform) {
+				platforms = append(platforms, write.platform)
+			}
+		}
+		if queued == 0 {
+			continue
+		}
+		if chunkIndex == lastWriteChunk {
+			for _, platform := range platforms {
+				pipe.Set(ctx, schedulerAccountMetaRevisionKeyForPlatform(platform), newSchedulerAccountMetaRevision(), 0)
+			}
+		}
+		cmds, err := pipe.Exec(ctx)
+		if err != nil && !errors.Is(err, redis.Nil) {
+			execFailed = true
+			return nil, err
+		}
+		// 旧精简记录不存在时，原子写入返回 redis.Nil，不算失败。
+		for _, cmd := range cmds {
+			if cmdErr := cmd.Err(); cmdErr != nil && !errors.Is(cmdErr, redis.Nil) {
+				execFailed = true
+				return nil, cmdErr
+			}
+		}
+		for _, write := range metaWrites {
+			if schedulerMetaPlatformChanged(write.previous, write.platform) {
+				platformChanged = true
+			}
+		}
 	}
 	if platformChanged {
 		c.advanceGlobalAccountMetaRevision(ctx)
@@ -1323,13 +1366,93 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 	return accountIDs, nil
 }
 
-// schedulerMetaPlatformChanged 判断 SET ... GET 取回的旧精简记录是否属于另一个平台；
+// planSchedulerAccountWrites 按块读回旧载荷并标记需要写入的账号，返回最后一个有写入的块序号。
+// 读取失败时对当前及后续块执行原子写入。
+func (c *schedulerCache) planSchedulerAccountWrites(ctx context.Context, writes []schedulerAccountCacheWrite, chunkSize int) ([]schedulerAccountCacheChange, int) {
+	changes := make([]schedulerAccountCacheChange, len(writes))
+	unconditional := false
+	lastWriteChunk := -1
+	for chunkIndex, start := 0, 0; start < len(writes); chunkIndex, start = chunkIndex+1, start+chunkSize {
+		end := min(start+chunkSize, len(writes))
+		chunk := writes[start:end]
+		var previous []schedulerCachedAccountPayload
+		if !unconditional {
+			cached, err := c.readSchedulerAccountPayloads(ctx, chunk)
+			if err != nil {
+				// 读失败时不能跳过任何账号，否则缓存可能停留在旧值；降级为原全量写。
+				slog.Warn("scheduler cache falls back to unconditional account writes", "error", err)
+				unconditional = true
+			} else {
+				previous = cached
+			}
+		}
+		chunkChanged := false
+		for offset := range chunk {
+			change := schedulerAccountCacheChange{fullChanged: true, metaChanged: true}
+			if !unconditional {
+				cached := previous[offset]
+				change.fullChanged = !cached.fullPresent || cached.full != string(chunk[offset].fullPayload)
+				change.metaChanged = !cached.metaPresent || cached.meta != string(chunk[offset].metaPayload)
+			}
+			changes[start+offset] = change
+			if change.fullChanged || change.metaChanged {
+				chunkChanged = true
+			}
+		}
+		if chunkChanged {
+			lastWriteChunk = chunkIndex
+		}
+	}
+	return changes, lastWriteChunk
+}
+
+// readSchedulerAccountPayloads 读回一批账号的完整与精简记录旧值，键顺序与 writes 一致。
+func (c *schedulerCache) readSchedulerAccountPayloads(ctx context.Context, writes []schedulerAccountCacheWrite) ([]schedulerCachedAccountPayload, error) {
+	keys := make([]string, 0, len(writes)*2)
+	for _, write := range writes {
+		keys = append(keys, schedulerAccountKey(write.keyID), schedulerAccountMetaKey(write.keyID))
+	}
+	values, err := c.mgetChunked(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) != len(keys) {
+		return nil, fmt.Errorf("scheduler cache read %d cached payloads for %d keys", len(values), len(keys))
+	}
+	cached := make([]schedulerCachedAccountPayload, len(writes))
+	for index := range writes {
+		if raw := values[index*2]; raw != nil {
+			payload, err := schedulerCachePayload(raw)
+			if err != nil {
+				return nil, err
+			}
+			cached[index].full = payload
+			cached[index].fullPresent = true
+		}
+		if raw := values[index*2+1]; raw != nil {
+			payload, err := schedulerCachePayload(raw)
+			if err != nil {
+				return nil, err
+			}
+			cached[index].meta = payload
+			cached[index].metaPresent = true
+		}
+	}
+	return cached, nil
+}
+
+// schedulerMetaPlatformChanged 判断写入时取回的旧精简记录是否属于另一个平台；
 // 旧值不是合法 JSON 或缺少字符串类型的顶层 Platform 时按已变化处理。
 func schedulerMetaPlatformChanged(previous interface{ Text() (string, error) }, platform string) bool {
 	raw, err := previous.Text()
 	if err != nil {
 		return false
 	}
+	return schedulerMetaPlatformChangedValue(raw, platform)
+}
+
+// schedulerMetaPlatformChangedValue 是 schedulerMetaPlatformChanged 的载荷版本，供写前读取的旧精简记录复用。
+func schedulerMetaPlatformChangedValue(raw string, platform string) bool {
 	if !gjson.Valid(raw) {
 		return true
 	}
@@ -1433,7 +1556,7 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 		extra["codex_ticket_harvest_enabled"] = account.Extra["codex_ticket_harvest_enabled"] != false
 		extra["codex_ticket_harvest_models"] = filterSchedulerCodexTicketModels(account.Extra["codex_ticket_harvest_models"])
 	}
-	return service.Account{
+	metadata := service.Account{
 		ID:                      account.ID,
 		Name:                    account.Name,
 		Platform:                account.Platform,
@@ -1462,6 +1585,21 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 		Credentials:             filterSchedulerCredentials(account.Credentials),
 		Extra:                   extra,
 	}
+	// Media admission runs on this projection before full-account hydration.
+	// Preserve the live JWT tier precedence without copying tokens to metadata.
+	if account.IsGrokOAuth() {
+		tier := xai.SubscriptionTierFromJWT(account.GetCredential("access_token"))
+		if tier == "" {
+			tier = account.GetCredential("subscription_tier")
+		}
+		if tier != "" {
+			if metadata.Credentials == nil {
+				metadata.Credentials = make(map[string]any)
+			}
+			metadata.Credentials["subscription_tier"] = tier
+		}
+	}
+	return metadata
 }
 
 // Always emit an object, including for absent settings, so old projections can be rebuilt.

@@ -41,6 +41,10 @@ func (s *systemHandlerUpdateServiceStub) CheckUpdate(_ context.Context, force bo
 	return s.updateInfo, s.checkErr
 }
 
+func (s *systemHandlerUpdateServiceStub) CheckUpstreamRelease(context.Context, bool) service.UpstreamReleaseInfo {
+	return service.UpstreamReleaseInfo{}
+}
+
 func (s *systemHandlerUpdateServiceStub) PerformUpdate(ctx context.Context) error {
 	s.performCall++
 	s.performCtxErr = ctx.Err()

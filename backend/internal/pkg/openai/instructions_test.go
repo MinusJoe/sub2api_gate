@@ -13,17 +13,33 @@ func firstLine(s string) string {
 	return s
 }
 
-// CodexBaseInstructionsForModel 应按模型返回对应的真实 Codex base prompt。
+func TestGPT62CodexInstructionsUseForkFallback(t *testing.T) {
+	for _, model := range []string{"gpt-6.2-sol", "gpt-6.2-astra"} {
+		if got := CodexBaseInstructionsForModel(model); got == "" || got != latestCodexInstructions() {
+			t.Errorf("model %q should use the existing Codex instructions fallback", model)
+		}
+	}
+}
+
+// CodexBaseInstructionsForModel 应按模型返回对应的 Codex base prompt。
 func TestCodexBaseInstructionsForModel(t *testing.T) {
 	cases := []struct {
 		model    string
 		wantHead string
 	}{
+		{"gpt-6.1-sol", "You are Codex, an agent based on GPT-6"},
+		{"gpt-6.1-terra", "You are Codex, an agent based on GPT-6"},
+		{"gpt-6-sol", "You are Codex, an agent based on GPT-6"},
+		{"gpt-6-luna", "You are Codex, an agent based on GPT-6"},
 		{"gpt-6-astra", "You are Codex, an agent based on GPT-6"},
 		{"gpt-6", "You are Codex, an agent based on GPT-6"},
 		{"openai/gpt-6-astra", "You are Codex, an agent based on GPT-6"},
 		{"OPENAI/GPT-6_ASTRA", "You are Codex, an agent based on GPT-6"},
 		{"gpt-6-astra-2026-09-01", "You are Codex, an agent based on GPT-6"},
+		{"gpt-5.6", "You are Codex, an agent based on GPT-5"},
+		{"gpt-5.6-sol", "You are Codex, an agent based on GPT-5"},
+		{"gpt-5.6-terra", "You are Codex, an agent based on GPT-5"},
+		{"gpt-5.6-luna", "You are Codex, an agent based on GPT-5"},
 		{"gpt-5-codex", "You are Codex, based on GPT-5"},
 		{"gpt-5.3-codex", "You are Codex, based on GPT-5"},
 		{"gpt-5.3-codex-spark", "You are Codex, based on GPT-5"},

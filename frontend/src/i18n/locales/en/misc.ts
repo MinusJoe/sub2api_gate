@@ -19,6 +19,16 @@ export default {
 
   // Version Badge
   version: {
+    forkVersion: 'This project’s version',
+    upstreamTitle: 'Upstream Sub2API',
+    upstreamBadge: 'Upstream update',
+    upstreamSynced: 'Synced to: {version}',
+    upstreamLatest: 'Latest upstream stable: {version}',
+    upstreamUpdate: 'A new upstream release is waiting to be synced into this project.',
+    upstreamUpToDate: 'No upstream stable release is newer than the synced version.',
+    upstreamChecking: 'Checking upstream releases…',
+    upstreamUnavailable: 'Could not check upstream. Any version shown is from the last successful check.',
+    upstreamViewRelease: 'View upstream release',
     currentVersion: 'Current Version',
     latestVersion: 'Latest Version',
     upToDate: "You're running the latest version.",

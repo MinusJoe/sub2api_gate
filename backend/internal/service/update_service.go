@@ -65,6 +65,7 @@ type UpdateService struct {
 	githubClient   GitHubReleaseClient
 	currentVersion string
 	buildType      string // "source" for manual builds, "release" for CI builds
+	upstream       upstreamReleaseCheck
 }
 
 // NewUpdateService creates a new UpdateService

@@ -10,7 +10,8 @@
             ? 'bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:hover:bg-amber-900/50'
             : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-800 dark:text-dark-400 dark:hover:bg-dark-700'
         ]"
-        :title="hasUpdate ? t('version.updateAvailable') : t('version.upToDate')"
+        :title="hasUpdate ? t('version.updateAvailable') : upstream?.has_update ? t('version.upstreamUpdate') : t('version.forkVersion')"
+        :aria-expanded="dropdownOpen"
       >
         <span v-if="currentVersion" class="font-medium">v{{ currentVersion }}</span>
         <span
@@ -23,6 +24,10 @@
             class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"
           ></span>
           <span class="relative inline-flex h-2 w-2 rounded-full bg-amber-500"></span>
+        </span>
+        <span v-if="upstream?.has_update" class="inline-flex h-3 w-3 items-center justify-center" :title="t('version.upstreamUpdate')">
+          <span aria-hidden="true" class="h-2 w-2 rounded-full bg-blue-500 dark:bg-blue-400"></span>
+          <span class="sr-only">{{ t('version.upstreamBadge') }}</span>
         </span>
       </button>
 
@@ -39,21 +44,35 @@
             class="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-dark-700"
           >
             <span class="text-sm font-medium text-gray-700 dark:text-dark-300">{{
-              t('version.currentVersion')
+              t('version.forkVersion')
             }}</span>
             <button
               @click="refreshVersion(true)"
               class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-dark-200"
-              :disabled="loading"
+              :disabled="loading || upstreamLoading"
               :title="t('version.refresh')"
+              :aria-label="t('version.refresh')"
             >
               <Icon
                 name="refresh"
                 size="sm"
                 :stroke-width="2"
-                :class="{ 'animate-spin': loading }"
+                :class="{ 'animate-spin': loading || upstreamLoading }"
               />
             </button>
+          </div>
+
+          <div class="space-y-1 border-b border-gray-100 px-4 py-3 text-xs text-gray-600 dark:border-dark-700 dark:text-dark-300">
+            <p class="font-medium text-gray-900 dark:text-white">{{ t('version.upstreamTitle') }}</p>
+            <p v-if="upstream?.synced_version">{{ t('version.upstreamSynced', { version: upstream.synced_version }) }}</p>
+            <p v-if="upstream?.latest_version">{{ t('version.upstreamLatest', { version: upstream.latest_version }) }}</p>
+            <p v-if="upstreamUnavailable" class="text-amber-700 dark:text-amber-300">{{ t('version.upstreamUnavailable') }}</p>
+            <p v-else-if="upstream?.has_update" class="font-medium text-blue-700 dark:text-blue-300">{{ t('version.upstreamUpdate') }}</p>
+            <p v-else-if="upstream?.latest_version">{{ t('version.upstreamUpToDate') }}</p>
+            <p v-else-if="upstreamLoading">{{ t('version.upstreamChecking') }}</p>
+            <a :href="upstream?.release_url || UPSTREAM_RELEASES_URL" target="_blank" rel="noopener noreferrer" class="inline-block text-blue-700 hover:underline dark:text-blue-300">
+              {{ t('version.upstreamViewRelease') }}
+            </a>
           </div>
 
           <div class="p-4">
@@ -642,18 +661,21 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
+  checkUpstreamRelease,
   performUpdate,
   restartService,
   getRollbackVersions,
   rollback as rollbackAPI,
-  type RollbackVersionInfo
+  type RollbackVersionInfo,
+  type UpstreamReleaseInfo
 } from '@/api/admin/system'
 import { useClipboard } from '@/composables/useClipboard'
 import Icon from '@/components/icons/Icon.vue'
 
-const GITHUB_REPO = 'MACOS-DO/sub4api'
-// Docker Hub image published by CI (tags carry no "v" prefix, e.g. weishaw/sub2api:0.1.146)
-const DOCKER_IMAGE = 'weishaw/sub2api'
+const GITHUB_REPO = 'MinusJoe/sub2api_gate'
+const DOCKER_IMAGE = 'ghcr.io/minusjoe/sub2api_gate'
+const UPSTREAM_RELEASES_URL = 'https://github.com/Wei-Shaw/sub2api/releases/latest'
+const UPSTREAM_POLL_INTERVAL = 20 * 60 * 1000
 
 const { t } = useI18n()
 
@@ -676,6 +698,10 @@ const latestVersion = computed(() => appStore.latestVersion)
 const hasUpdate = computed(() => appStore.hasUpdate)
 const releaseInfo = computed(() => appStore.releaseInfo)
 const buildType = computed(() => appStore.buildType)
+const upstream = ref<UpstreamReleaseInfo | null>(null)
+const upstreamLoading = ref(false)
+const upstreamUnavailable = ref(false)
+let upstreamPoll: ReturnType<typeof setInterval> | undefined
 
 // Update process states (local to this component)
 const updating = ref(false)
@@ -733,6 +759,7 @@ const isReleaseBuild = computed(() => buildType.value === 'release')
 
 function toggleDropdown() {
   dropdownOpen.value = !dropdownOpen.value
+  if (dropdownOpen.value && (!upstream.value || upstreamUnavailable.value)) void refreshUpstream()
 }
 
 function closeDropdown() {
@@ -748,7 +775,20 @@ async function refreshVersion(force = true) {
   needRestart.value = false
   resetRollbackState()
 
-  await appStore.fetchVersion(force)
+  await Promise.all([appStore.fetchVersion(force), refreshUpstream(force)])
+}
+
+async function refreshUpstream(force = false) {
+  if (!isAdmin.value || upstreamLoading.value) return
+  upstreamLoading.value = true
+  try {
+    upstream.value = await checkUpstreamRelease(force)
+    upstreamUnavailable.value = upstream.value.unavailable
+  } catch {
+    upstreamUnavailable.value = true
+  } finally {
+    upstreamLoading.value = false
+  }
 }
 
 async function handleUpdate() {
@@ -913,11 +953,16 @@ onMounted(() => {
   if (isAdmin.value) {
     // Use cached version if available, otherwise fetch
     appStore.fetchVersion(false)
+    void refreshUpstream()
+    upstreamPoll = setInterval(() => {
+      if (!document.hidden) void refreshUpstream()
+    }, UPSTREAM_POLL_INTERVAL)
   }
   document.addEventListener('click', handleClickOutside)
 })
 
 onBeforeUnmount(() => {
+  if (upstreamPoll !== undefined) clearInterval(upstreamPoll)
   document.removeEventListener('click', handleClickOutside)
 })
 </script>

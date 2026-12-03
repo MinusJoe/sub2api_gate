@@ -19,6 +19,16 @@ export default {
 
   // Version Badge
   version: {
+    forkVersion: '本项目版本',
+    upstreamTitle: '上游 Sub2API',
+    upstreamBadge: '上游有更新',
+    upstreamSynced: '当前对齐：{version}',
+    upstreamLatest: '上游最新正式版：{version}',
+    upstreamUpdate: '上游有新版本，等待本项目同步。',
+    upstreamUpToDate: '未发现比当前对齐版本更新的正式版。',
+    upstreamChecking: '正在检查上游版本…',
+    upstreamUnavailable: '暂时无法检查上游版本。已显示的版本是上次检查结果。',
+    upstreamViewRelease: '查看上游发布',
     currentVersion: '当前版本',
     latestVersion: '最新版本',
     upToDate: '已是最新版本',

@@ -21,6 +21,21 @@ export interface VersionInfo {
   build_type: string // "source" for manual builds, "release" for CI builds
 }
 
+export interface UpstreamReleaseInfo {
+  synced_version: string
+  latest_version?: string
+  has_update: boolean
+  unavailable: boolean
+  release_url: string
+}
+
+export async function checkUpstreamRelease(force = false): Promise<UpstreamReleaseInfo> {
+  const { data } = await apiClient.get<UpstreamReleaseInfo>('/admin/system/upstream-release', {
+    params: force ? { force: 'true' } : undefined
+  })
+  return data
+}
+
 /**
  * Get current version
  */
@@ -102,6 +117,7 @@ export async function restartService(): Promise<{ message: string }> {
 }
 
 export const systemAPI = {
+  checkUpstreamRelease,
   getVersion,
   checkUpdates,
   performUpdate,

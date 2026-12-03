@@ -4,8 +4,10 @@ AI API gateway based on [Wei-Shaw/Sub2API](https://github.com/Wei-Shaw/sub2api).
 
 English · [简体中文](README_CN.md) · [日本語](README_JA.md)
 
-- Upstream source: [Sub2API v0.2.25](https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.25), see the [sync record](.github/upstream-sync.json).
+- Upstream source: [Sub2API v0.2.27](https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.27), see the [sync record](.github/upstream-sync.json).
 - Published images and binaries: [GitHub Releases](https://github.com/MinusJoe/sub2api_gate/releases).
+
+Administrators can click the sidebar version badge to check for a newer upstream release. When syncing a new upstream tag, update [the sync record](.github/upstream-sync.json) and [the embedded upstream version](backend/internal/service/upstream_sub2api_version.txt) together.
 
 ## Docker Compose
 
