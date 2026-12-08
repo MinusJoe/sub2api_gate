@@ -27,7 +27,7 @@
 
 ## 概要
 
-> このリポジトリは [Wei-Shaw/Sub2API](https://github.com/Wei-Shaw/sub2api) の [v0.2.27](https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.27) に同期しています。このフォークのイメージとバイナリは [GitHub Releases](https://github.com/MinusJoe/sub2api_gate/releases) から入手できます。
+> このリポジトリは [Wei-Shaw/Sub2API](https://github.com/Wei-Shaw/sub2api) の [v0.2.28](https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.28) に同期しています。このフォークのイメージとバイナリは [GitHub Releases](https://github.com/MinusJoe/sub2api_gate/releases) から入手できます。
 
 Sub2API は、AI 製品のサブスクリプションから API クォータを配分・管理するために設計された AI API ゲートウェイプラットフォームです。ユーザーはプラットフォームが生成した API キーを通じて上流の AI サービスにアクセスでき、プラットフォームは認証、課金、負荷分散、リクエスト転送を処理します。
 

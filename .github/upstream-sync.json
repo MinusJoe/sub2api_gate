@@ -1,9 +1,9 @@
 {
   "repository": "Wei-Shaw/sub2api",
-  "version": "0.2.27",
-  "commit": "4f41f253f4422753ce7ba16f7ad7ab5d0bdf05e5",
-  "previous_commit": "348997267d756eab5729bb6b78a275a15d18796a",
-  "method": "Three-way source merge of checksum-verified upstream changes from Sub2API v0.2.25 through v0.2.27, retaining fork release and deployment settings.",
+  "version": "0.2.28",
+  "commit": "aa5d53fe81509314f371d53e3b3aa6495ac88b00",
+  "previous_commit": "4f41f253f4422753ce7ba16f7ad7ab5d0bdf05e5",
+  "method": "Three-way source merge of checksum-verified upstream changes from Sub2API v0.2.27 through v0.2.28.",
   "development_branch": "dev",
   "customizations": [
     "Current sidebar visibility switches and menu order",
@@ -15,6 +15,9 @@
     "Existing dev image workflow and startup smoke test"
   ],
   "conflict_resolution": {
+    "Ollama Cloud monitor migrations": "Preserve upstream SQL and checksum. Fork migrations retain both Ollama Cloud and OpenAI BPS on fresh and upgraded databases.",
+    "Composite account pools": "Keep upstream cross-platform scheduling and retain the fork's bound-account requirement for OpenAI BPS.",
+    "Upstream request transport": "Apply optional Codex zstd and host-specific gzip compression with the fork's per-account TLS overrides and transport reporting.",
     "backend/ent": "Regenerate from merged schema, retaining forced_service_tier and free_openai_ultrafast",
     "backend/cmd/server/wire_gen.go": "Regenerate dependency injection with billing lane lifecycle",
     "OpenAI group tiers": "Independent upstream force_openai_ultrafast flag overrides supported models; preserve fork forced tier fallback and free Ultra Fast billing",
@@ -45,7 +48,7 @@
       "scope": "Kimi-specific authorization and gateway integration only"
     }
   },
-  "sync_date": "2026-12-03",
+  "sync_date": "2026-12-07",
   "previous_conflict_resolution": {
     "README.md": "Retain fork documentation; update source version and image output guidance",
     "backend/cmd/server/VERSION": "Fork release version 1.1.14",
@@ -57,5 +60,5 @@
     "backend/internal/service/openai_bps_gateway.go": "Carry validated upstream cache-write TTL buckets into BPS billing",
     "backend/migrations": "Retain exact upstream filenames and checksums; migration identity uses the full filename"
   },
-  "release_version": "1.1.20"
+  "release_version": "1.1.21"
 }

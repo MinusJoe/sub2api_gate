@@ -28,6 +28,11 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 			return response, err
 		}
 	}
+	// Compress only what goes over the wire, after every step that reads or
+	// rewrites the body (including plugins) has run.
+	if err := applyCodexRequestCompression(request, account); err != nil {
+		return nil, err
+	}
 	// 插件未接管时才按账号解析 TLS Profile：解析器对未启用 enable_tls_fingerprint 的
 	// 账号（含 API Key）返回 nil，此时仍然走 s.httpUpstream.Do，与引入开关前一致。
 	if profile := openAITLSProfileFor(account); profile != nil {
