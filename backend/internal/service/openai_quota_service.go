@@ -432,6 +432,17 @@ func (s *OpenAIQuotaService) resetCredit(ctx context.Context, accountID int64, c
 		if creditID != "" {
 			body["credit_id"] = creditID
 		}
+		// Token refresh and agent identity recovery can block. Check again just
+		// before each automatic redemption POST, including the recovery retry.
+		if assessment, ok := callCtx.Value(openAIAutoResetRedemptionKey{}).(openAIAutoResetAssessment); ok && targeted {
+			current, err := s.accountRepo.GetByID(callCtx, accountID)
+			if err != nil {
+				return nil, err
+			}
+			if assessment.authorizedWindow(current) == "" {
+				return nil, errOpenAIAutoResetCanceled
+			}
+		}
 		resp, err := client.R().
 			SetContext(callCtx).
 			SetHeaders(headers).

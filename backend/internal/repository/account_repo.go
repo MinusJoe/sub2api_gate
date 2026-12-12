@@ -2955,8 +2955,21 @@ func (r *accountRepository) AutoPauseExpiredAccounts(ctx context.Context, now ti
 }
 
 func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates map[string]any) error {
+	return r.updateExtra(ctx, id, updates, nil)
+}
+
+// CancelOpenAIResetIfCurrent restores the available credit only if the attempt
+// we canceled still owns the state. A newer result must win even across workers.
+func (r *accountRepository) CancelOpenAIResetIfCurrent(ctx context.Context, id int64, expected, next *service.OpenAIAutoResetCreditState) error {
+	if expected == nil || expected.Status != service.OpenAIAutoResetStatusResetting || next == nil {
+		return errors.New("invalid automatic reset cancellation")
+	}
+	return r.updateExtra(ctx, id, map[string]any{service.OpenAIAutoResetCreditStateExtraKey: next}, expected)
+}
+
+func (r *accountRepository) updateExtra(ctx context.Context, id int64, updates map[string]any, expectedReset *service.OpenAIAutoResetCreditState) error {
 	if scoped := r.accountTransactionScope(ctx); scoped != r {
-		return scoped.UpdateExtra(ctx, id, updates)
+		return scoped.updateExtra(ctx, id, updates, expectedReset)
 	}
 	updates = stripCodexFingerprintSeedFromExtraUpdate(updates)
 	// Balance and revision are writable only through the protected capability.
@@ -2998,11 +3011,18 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 	if service.ShouldEnsureCodexFingerprintSeedForExtraUpdates(updates) {
 		extraExpression = ensureCodexFingerprintSeedSQL(extraExpression)
 	}
-	result, err := client.ExecContext(
-		ctx,
-		"UPDATE accounts SET extra = "+extraExpression+", updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL",
-		string(payload), id,
-	)
+	query := "UPDATE accounts SET extra = " + extraExpression + ", updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL"
+	args := []any{string(payload), id}
+	if expectedReset != nil {
+		expected, err := json.Marshal(expectedReset)
+		if err != nil {
+			return err
+		}
+		query += " AND platform = 'openai' AND type = 'oauth' AND parent_account_id IS NULL" +
+			" AND extra -> 'codex_auto_reset_credit_state' = $3::jsonb"
+		args = append(args, string(expected))
+	}
+	result, err := client.ExecContext(ctx, query, args...)
 
 	if err != nil {
 		return err
@@ -3013,6 +3033,9 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 		return err
 	}
 	if affected == 0 {
+		if expectedReset != nil {
+			return nil
+		}
 		return service.ErrAccountNotFound
 	}
 	if durableSchedulerChange {
@@ -3375,8 +3398,14 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	}
 
 	updates.Extra = service.MergeOpenAICreditsSnapshotExtra(updates.Extra, nil)
-	if len(updates.Extra) > 0 || len(ollamaGroupIdentityChanges) > 0 || len(opencodeGroupIdentityChanges) > 0 || ollamaProxyIdentityChanged != "" || updates.EnsureCodexFingerprintSeed || credentialPlaceholder != "" {
+	_, changesBaseURL := updates.Credentials["base_url"]
+	_, explicitTier := updates.Extra[service.OpenAIIgnoreDefaultServiceTierDowngradeExtraKey]
+	resetTier := changesBaseURL && !explicitTier
+	if resetTier || len(updates.Extra) > 0 || len(ollamaGroupIdentityChanges) > 0 || len(opencodeGroupIdentityChanges) > 0 || ollamaProxyIdentityChanged != "" || updates.EnsureCodexFingerprintSeed || credentialPlaceholder != "" {
 		extraExpression := "COALESCE(extra, '{}'::jsonb)"
+		if resetTier {
+			extraExpression = "(CASE WHEN platform = 'openai' AND (credentials ->> 'base_url') IS DISTINCT FROM (" + credentialPlaceholder + "::jsonb ->> 'base_url') THEN " + extraExpression + " - '" + service.OpenAIIgnoreDefaultServiceTierDowngradeExtraKey + "' ELSE " + extraExpression + " END)"
+		}
 		if len(updates.Extra) > 0 {
 			payload, err := json.Marshal(updates.Extra)
 			if err != nil {

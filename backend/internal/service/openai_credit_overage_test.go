@@ -134,6 +134,55 @@ func TestResolveOpenAICreditOverage(t *testing.T) {
 	})
 }
 
+func TestShouldAutoPauseOpenAIAccountByQuota_CreditOverageWithSingleResetWindow(t *testing.T) {
+	now := time.Now().UTC()
+	for _, tc := range []struct {
+		id          int64
+		disabled    string
+		disabledKey string
+		enabled     string
+	}{
+		{8_100_005, "5h", OpenAIAutoResetCredit5hDisabledExtraKey, "7d"},
+		{8_100_006, "7d", OpenAIAutoResetCredit7dDisabledExtraKey, "5h"},
+	} {
+		t.Run("only_reset_"+tc.enabled, func(t *testing.T) {
+			svc := &OpenAIQuotaAutoResetService{ctx: t.Context(), queue: make(chan int64, 1)}
+			setOpenAIAutoResetNotifier(svc)
+			t.Cleanup(func() {
+				clearOpenAIAutoResetNotifier(svc)
+				openAIAutoResetSchedulerNotifiedAt.Delete(tc.id)
+			})
+
+			extra := openAICreditOverageExtra(now)
+			extra[OpenAICreditOverageExtraKey] = true
+			extra[OpenAIAutoResetCreditEnabledExtraKey] = true
+			extra[tc.disabledKey] = true
+			extra["auto_pause_"+tc.disabled+"_threshold"] = 0.8
+			extra["codex_"+tc.disabled+"_used_percent"] = 100.0
+			extra["codex_usage_updated_at"] = now.Format(time.RFC3339)
+			account := &Account{ID: tc.id, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: extra}
+
+			paused, decision := shouldAutoPauseOpenAIAccountByQuota(t.Context(), account)
+			require.False(t, paused)
+			require.Empty(t, decision)
+
+			extra[openaiQuotaCreditsKey] = openAICreditOverageExtra(now.Add(-openAICreditOverageSnapshotTTL - time.Minute))[openaiQuotaCreditsKey]
+			paused, decision = shouldAutoPauseOpenAIAccountByQuota(t.Context(), account)
+			require.True(t, paused)
+			require.Equal(t, tc.disabled, decision.window)
+			require.Empty(t, decision.reason)
+			require.Empty(t, svc.queue)
+
+			extra[openaiQuotaCreditsKey] = openAICreditOverageExtra(now)[openaiQuotaCreditsKey]
+			extra["codex_"+tc.enabled+"_used_percent"] = 100.0
+			paused, _ = shouldAutoPauseOpenAIAccountByQuota(t.Context(), account)
+			require.False(t, paused)
+			require.Len(t, svc.queue, 1)
+			require.Equal(t, tc.id, <-svc.queue)
+		})
+	}
+}
+
 func TestShouldAutoPauseOpenAIAccountByQuota_CreditOverage(t *testing.T) {
 	now := time.Now().UTC()
 	quotaExtra := func() map[string]any {

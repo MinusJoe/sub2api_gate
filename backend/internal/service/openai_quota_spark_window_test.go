@@ -217,6 +217,31 @@ func TestResetCreditTargetedSendsStableCreditAndRedeemIDs(t *testing.T) {
 	}, body)
 }
 
+func TestResetCreditTargetedRechecksAutoResetBeforePOST(t *testing.T) {
+	account := &Account{
+		ID: 204, Platform: PlatformOpenAI, Type: AccountTypeOAuth,
+		Status: StatusActive, Schedulable: true,
+		Credentials: map[string]any{"chatgpt_account_id": "account-targeted"},
+		Extra:       map[string]any{OpenAIAutoResetCreditEnabledExtraKey: true},
+	}
+	repo := &stubQuotaAccountRepo{accounts: map[int64]*Account{account.ID: account}}
+	cache := &stubQuotaTokenCache{tokens: map[string]string{OpenAITokenCacheKey(account): "fake-token"}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("automatic redemption was sent after disabling the trigger")
+		w.WriteHeader(http.StatusConflict)
+	}))
+	defer srv.Close()
+	factory := func(proxy string) (*req.Client, error) {
+		// This edit happens after account validation and token preparation.
+		account.Extra[OpenAIAutoResetCredit5hDisabledExtraKey] = true
+		return newQuotaRedirectingFactory(srv)(proxy)
+	}
+	svc := NewOpenAIQuotaService(repo, nil, NewOpenAITokenProvider(repo, cache, nil), factory, nil)
+	ctx := context.WithValue(t.Context(), openAIAutoResetRedemptionKey{}, openAIAutoResetAssessment{utilization5h: 1})
+	_, err := svc.ResetCreditTargeted(ctx, account.ID, "credit-123", "redeem-456")
+	require.ErrorIs(t, err, errOpenAIAutoResetCanceled)
+}
+
 func TestResetCreditAgentIdentityUsesAssertionAndRecoversInvalidTaskOnce(t *testing.T) {
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)

@@ -25,6 +25,43 @@ func (want creditRevisionPayload) Match(value driver.Value) bool {
 	return json.Unmarshal([]byte(raw), &extra) == nil && extra[service.OpenAICreditsRevisionExtraKey] == string(want)
 }
 
+func TestCancelOpenAIResetIfCurrent(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		affected int64
+	}{
+		{"still resetting", 1},
+		{"already replaced by another worker", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+			t.Cleanup(func() { _ = client.Close() })
+			repo := newAccountRepositoryWithSQL(client, db, nil)
+			expected := &service.OpenAIAutoResetCreditState{
+				Status: service.OpenAIAutoResetStatusResetting, AvailableCount: 1,
+				AttemptCycleHash: "cycle", AttemptCreditHash: "credit",
+			}
+			next := &service.OpenAIAutoResetCreditState{Status: service.OpenAIAutoResetStatusAvailable, AvailableCount: 1}
+			encoded, err := json.Marshal(expected)
+			require.NoError(t, err)
+			mock.ExpectBegin()
+			mock.ExpectExec(`UPDATE accounts SET extra = .*WHERE id = \$2 AND deleted_at IS NULL AND platform = 'openai' AND type = 'oauth' AND parent_account_id IS NULL AND extra -> 'codex_auto_reset_credit_state' = \$3::jsonb`).
+				WithArgs(`{"codex_auto_reset_credit_state":{"status":"available","available_count":1}}`, int64(41), string(encoded)).
+				WillReturnResult(sqlmock.NewResult(0, tc.affected))
+			if tc.affected > 0 {
+				mock.ExpectExec("INSERT INTO scheduler_outbox").WillReturnResult(sqlmock.NewResult(1, 1))
+				mock.ExpectCommit()
+			} else {
+				mock.ExpectRollback()
+			}
+			require.NoError(t, repo.CancelOpenAIResetIfCurrent(t.Context(), 41, expected, next))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 func TestOpenAICreditsCASRepository(t *testing.T) {
 	for _, tc := range []struct {
 		name                string

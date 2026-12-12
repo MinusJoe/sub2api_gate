@@ -21,12 +21,22 @@ func TestGPT62CodexInstructionsUseForkFallback(t *testing.T) {
 	}
 }
 
+func TestGPT63CodexInstructionsUseExistingAstraInstructions(t *testing.T) {
+	want := CodexBaseInstructionsForModel("gpt-6-astra")
+	for _, model := range []string{"gpt-6.3-astra", "openai/gpt-6.3-astra-high"} {
+		if got := CodexBaseInstructionsForModel(model); got == "" || got != want {
+			t.Errorf("model %q should use the existing Astra instructions", model)
+		}
+	}
+}
+
 // CodexBaseInstructionsForModel 应按模型返回对应的 Codex base prompt。
 func TestCodexBaseInstructionsForModel(t *testing.T) {
 	cases := []struct {
 		model    string
 		wantHead string
 	}{
+		{"gpt-6.3-astra", "You are Codex, an agent based on GPT-6"},
 		{"gpt-6.1-sol", "You are Codex, an agent based on GPT-6"},
 		{"gpt-6.1-terra", "You are Codex, an agent based on GPT-6"},
 		{"gpt-6-sol", "You are Codex, an agent based on GPT-6"},

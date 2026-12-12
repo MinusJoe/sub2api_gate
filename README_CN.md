@@ -28,7 +28,7 @@
 
 ## 项目概述
 
-> 本仓库基于 [Wei-Shaw/Sub2API](https://github.com/Wei-Shaw/sub2api)，当前源码对齐 [v0.2.28](https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.28)。本分支的镜像与安装包见 [GitHub Releases](https://github.com/MinusJoe/sub2api_gate/releases)。
+> 本仓库基于 [Wei-Shaw/Sub2API](https://github.com/Wei-Shaw/sub2api)，当前源码对齐 [v0.2.29](https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.29)。本分支的镜像与安装包见 [GitHub Releases](https://github.com/MinusJoe/sub2api_gate/releases)。
 
 Sub2API 是一个 AI API 网关平台，用于分发和管理 AI 产品订阅的 API 配额。用户通过平台生成的 API Key 调用上游 AI 服务，平台负责鉴权、计费、负载均衡和请求转发。
 
