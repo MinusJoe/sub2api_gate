@@ -1,9 +1,9 @@
 {
   "repository": "Wei-Shaw/sub2api",
-  "version": "0.2.29",
-  "commit": "b0d97176144fddc6e860a011bb43e10397650165",
-  "previous_commit": "aa5d53fe81509314f371d53e3b3aa6495ac88b00",
-  "method": "Three-way source merge of checksum-verified upstream changes from Sub2API v0.2.28 through v0.2.29.",
+  "version": "0.2.30",
+  "commit": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+  "previous_commit": "b0d97176144fddc6e860a011bb43e10397650165",
+  "method": "Three-way source merge of checksum-verified upstream changes from Sub2API v0.2.29 through v0.2.30.",
   "development_branch": "dev",
   "customizations": [
     "Current sidebar visibility switches and menu order",
@@ -30,13 +30,24 @@
     "OpenAI WebSocket pool": "Retain per-account TLS isolation alongside upstream identity header isolation",
     "Scheduler account cache": "Use upstream payload deduplication while retaining the fork's atomic Codex credit revision guard",
     "GPT-6.2 model catalog": "Verify upstream capability metadata; retain the sanitized descriptors without prompt snapshots",
-    "README and release workflow": "Document Wei-Shaw/sub2api as the upstream, use this fork's release and deployment URLs, and preserve the publishing workflow"
+    "README and release workflow": "Document Wei-Shaw/sub2api as the upstream, use this fork's release and deployment URLs, and preserve the publishing workflow",
+    "Go module path": "Upstream-added files use the fork module path github.com/MACOS-DO/sub4api; the upstream release URL literal in upstream_release_test.go is kept",
+    "OpenAI forward entry": "Keep Kimi OAuth preparation and OpenAI BPS forwarding ahead of the upstream video_read bridge; add video_read forwarding for remaining accounts",
+    "OpenAI sticky scheduling": "Adopt upstream legacy sticky candidate binding and sticky-hit finalization while retaining the fork's OpenAISchedulingConcurrency helper",
+    "OpenAI client version": "Adopt upstream baseline 0.177.3, required by the embedded GPT-6.3 Astra model descriptor",
+    "OpenAI forward result": "Retain the fork's TLSFingerprintStatus while adding upstream TurnUsages for multi-turn video_read billing",
+    "OpenAI Fast tier billing": "Use the fork's free Fast/Ultra Fast tier decision (groupBillsOpenAITierAtStandard) for upstream per-turn Standard re-evaluation",
+    "OpenAI inflight reservation": "Map upstream ForceOpenAIFast checks to the fork ForcedServiceTier priority contract; retain ForceOpenAIUltrafast and free tier handling",
+    "OpenAI handler failover": "Keep the fork BPS binding response and both upstream and fork failure-report skip conditions",
+    "Scheduler cache projection": "Include chatgpt_account_id for upstream video_read capability checks while retaining BPS workspace identity and expires_at",
+    "backend/cmd/server/VERSION": "Fork release version 1.1.23"
   },
   "test_compatibility": [
     "Legacy Redis projection tests verify cold-cache acceptance even when Codex ticket fields are absent, matching upstream v0.2.22 snapshot behavior",
     "Inherited hypothesis tests expect the 0.2.18 default CLI identity",
     "Protocol catalog fixtures have unique URLs per request even on coarse clocks",
-    "Stale cooldown fixtures use a distinct reset time even on coarse clocks"
+    "Stale cooldown fixtures use a distinct reset time even on coarse clocks",
+    "Merge the upstream embedded-model client version floor test with the fork version floor tests without a build tag"
   ],
   "feature_sources": {
     "forced_service_tier": {
@@ -49,7 +60,7 @@
       "scope": "Kimi-specific authorization and gateway integration only"
     }
   },
-  "sync_date": "2026-12-12",
+  "sync_date": "2026-12-17",
   "previous_conflict_resolution": {
     "README.md": "Retain fork documentation; update source version and image output guidance",
     "backend/cmd/server/VERSION": "Fork release version 1.1.14",
@@ -61,5 +72,5 @@
     "backend/internal/service/openai_bps_gateway.go": "Carry validated upstream cache-write TTL buckets into BPS billing",
     "backend/migrations": "Retain exact upstream filenames and checksums; migration identity uses the full filename"
   },
-  "release_version": "1.1.22"
+  "release_version": "1.1.23"
 }

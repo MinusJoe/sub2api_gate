@@ -5,7 +5,9 @@ package tlsfingerprint
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"log/slog"
 	"net"
@@ -19,17 +21,18 @@ import (
 // Profile contains TLS fingerprint configuration.
 // All slice fields use built-in defaults when empty.
 type Profile struct {
-	Name                string // Profile name for identification
-	CipherSuites        []uint16
-	Curves              []uint16
-	PointFormats        []uint16
-	EnableGREASE        bool
-	SignatureAlgorithms []uint16 // Empty uses defaultSignatureAlgorithms
-	ALPNProtocols       []string // Empty uses ["http/1.1"]
-	SupportedVersions   []uint16 // Empty uses [TLS1.3, TLS1.2]
-	KeyShareGroups      []uint16 // Empty uses [X25519]
-	PSKModes            []uint16 // Empty uses [psk_dhe_ke]
-	Extensions          []uint16 // Extension type IDs in order; empty uses default Node.js 24.x order
+	Name                    string // Profile name for identification
+	CipherSuites            []uint16
+	Curves                  []uint16
+	PointFormats            []uint16
+	EnableGREASE            bool
+	SignatureAlgorithms     []uint16 // Empty uses defaultSignatureAlgorithms
+	ALPNProtocols           []string // Empty uses ["http/1.1"]
+	SupportedVersions       []uint16 // Empty uses [TLS1.3, TLS1.2]
+	KeyShareGroups          []uint16 // Empty uses [X25519]
+	PSKModes                []uint16 // Empty uses [psk_dhe_ke]
+	Extensions              []uint16 // Extension type IDs in order; empty uses default Node.js 24.x order
+	RandomizeExtensionOrder bool     // Shuffle extension order per handshake; official clients randomize this order
 }
 
 // Dialer creates TLS connections with custom fingerprints.
@@ -386,10 +389,15 @@ func buildClientHelloSpecFromProfile(profile *Profile) *utls.ClientHelloSpec {
 		keyShares[i] = utls.KeyShare{Group: g}
 	}
 
-	// Determine extension order
+	// Determine extension order. Official Codex WebSocket handshakes randomize
+	// the extension order on every connection; mirror that distribution rather
+	// than replaying a single observed order as a static JA3.
 	extOrder := defaultExtensionOrder
 	if profile != nil && len(profile.Extensions) > 0 {
 		extOrder = profile.Extensions
+	}
+	if profile != nil && profile.RandomizeExtensionOrder && len(extOrder) > 1 {
+		extOrder = shuffledExtensionOrder(extOrder)
 	}
 
 	// Build extensions list from the ordered IDs.
@@ -454,6 +462,21 @@ func buildClientHelloSpecFromProfile(profile *Profile) *utls.ClientHelloSpec {
 		TLSVersMax:         utls.VersionTLS13,
 		TLSVersMin:         utls.VersionTLS10,
 	}
+}
+
+// shuffledExtensionOrder returns a Fisher-Yates permutation of order using
+// crypto/rand. If the platform CSPRNG fails, the original order is kept.
+func shuffledExtensionOrder(order []uint16) []uint16 {
+	shuffled := append([]uint16(nil), order...)
+	var buf [8]byte
+	for i := len(shuffled) - 1; i > 0; i-- {
+		if _, err := rand.Read(buf[:]); err != nil {
+			return append([]uint16(nil), order...)
+		}
+		j := int(binary.BigEndian.Uint64(buf[:]) % uint64(i+1))
+		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+	}
+	return shuffled
 }
 
 // BuildClientHelloSpec 返回该 profile 对应的 ClientHello 构造（生产路径内部同样使用），

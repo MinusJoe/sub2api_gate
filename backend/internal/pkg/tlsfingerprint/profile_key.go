@@ -50,6 +50,9 @@ func ProfileKey(p *Profile) string {
 	} else {
 		writeString("grease:0")
 	}
+	if p.RandomizeExtensionOrder {
+		writeString("randomize_order:1")
+	}
 	writeString(strings.Join(p.ALPNProtocols, ","))
 
 	return hex.EncodeToString(h.Sum(nil))[:16]

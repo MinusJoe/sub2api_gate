@@ -138,21 +138,27 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeadersWithTicket(
 	// 之外：该头是账号/会话级属性，不依赖入站请求是否存在，也避免预热与
 	// 实际请求因头差异落进不同的连接池兼容分桶。
 	applyOpenAICodexBetaFeatures(c, account, headers)
-	// OAuth 账号：将 apiKeyID 混入 session 标识符，防止跨用户会话碰撞。
-	if account != nil && account.UsesOpenAICodexProtocol() {
-		apiKeyID := getAPIKeyIDFromContext(c)
-		if sessionResolution.SessionID != "" {
-			headers.Set("session_id", isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), sessionResolution.SessionID))
-		}
-		if sessionResolution.ConversationID != "" {
-			headers.Set("conversation_id", isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), sessionResolution.ConversationID))
-		}
-	} else {
-		if sessionResolution.SessionID != "" {
-			headers.Set("session_id", sessionResolution.SessionID)
-		}
-		if sessionResolution.ConversationID != "" {
-			headers.Set("conversation_id", sessionResolution.ConversationID)
+	// 官方 Codex CLI 的 WS 握手只带连字符 session-id/thread-id/x-client-request-id，
+	// 不带旧版下划线 session_id/conversation_id 头。收到官方形态时保持官方头集合；
+	// 仅对旧客户端补 legacy 隔离头。
+	officialSessionShape := c != nil && c.Request != nil && strings.TrimSpace(c.Request.Header.Get("session-id")) != ""
+	if !officialSessionShape {
+		// OAuth 账号：将 apiKeyID 混入 session 标识符，防止跨用户会话碰撞。
+		if account != nil && account.UsesOpenAICodexProtocol() {
+			apiKeyID := getAPIKeyIDFromContext(c)
+			if sessionResolution.SessionID != "" {
+				headers.Set("session_id", isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), sessionResolution.SessionID))
+			}
+			if sessionResolution.ConversationID != "" {
+				headers.Set("conversation_id", isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), sessionResolution.ConversationID))
+			}
+		} else {
+			if sessionResolution.SessionID != "" {
+				headers.Set("session_id", sessionResolution.SessionID)
+			}
+			if sessionResolution.ConversationID != "" {
+				headers.Set("conversation_id", sessionResolution.ConversationID)
+			}
 		}
 	}
 	if state := strings.TrimSpace(turnState); state != "" {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -127,23 +128,127 @@ var codexAccountIdentityFields = []struct {
 	{name: "thread-id", kind: "thread"},
 	{name: "turn_id", kind: "turn"},
 	{name: "turn-id", kind: "turn"},
+	{name: "root_turn_id", kind: "turn"},
 	{name: "window_id", kind: "window"},
 	{name: "x-codex-window-id", kind: "window"},
 	{name: "x-client-request-id", kind: "request"},
+}
+
+// codexIdentityScopeResolver derives account-scoped values while preserving the
+// equality relationships of official Codex identities: on a fresh thread
+// session_id == thread_id == x-client-request-id, window_id is "<thread>:0",
+// and the request id mirrors the thread. Scoping each field independently
+// would fragment one official session into several unrelated UUIDs.
+type codexIdentityScopeResolver struct {
+	account       *Account
+	apiKeyID      int64
+	rawSession    string
+	rawThread     string
+	rawTurn       string
+	scopedSession string
+	scopedThread  string
+	scopedTurn    string
+}
+
+func firstCodexIdentityValue(get func(string) string, names ...string) string {
+	for _, name := range names {
+		if value := strings.TrimSpace(get(name)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func newCodexIdentityScopeResolver(account *Account, apiKeyID int64, get func(string) string) codexIdentityScopeResolver {
+	r := codexIdentityScopeResolver{
+		account:  account,
+		apiKeyID: apiKeyID,
+		// Prefer the official hyphenated headers: in the HTTP request builder
+		// session_id has already been replaced by an isolated legacy header,
+		// while session-id still carries the client's official value.
+		rawSession: firstCodexIdentityValue(get, "session-id", "session_id"),
+		rawThread:  firstCodexIdentityValue(get, "thread-id", "thread_id"),
+		rawTurn:    firstCodexIdentityValue(get, "turn-id", "turn_id"),
+	}
+	if r.rawSession != "" {
+		r.scopedSession = scopeCodexAccountIdentityValue(account, apiKeyID, "session", r.rawSession)
+	}
+	if r.rawThread != "" {
+		if r.rawThread == r.rawSession {
+			r.scopedThread = r.scopedSession
+		} else {
+			r.scopedThread = scopeCodexAccountIdentityValue(account, apiKeyID, "thread", r.rawThread)
+		}
+	}
+	if r.rawTurn != "" {
+		r.scopedTurn = scopeCodexAccountIdentityValue(account, apiKeyID, "turn", r.rawTurn)
+	}
+	return r
+}
+
+func (r codexIdentityScopeResolver) scope(fieldName, kind, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	switch kind {
+	case "session":
+		if r.scopedSession != "" && raw == r.rawSession {
+			return r.scopedSession
+		}
+	case "thread":
+		if r.scopedThread != "" && raw == r.rawThread {
+			return r.scopedThread
+		}
+		if r.scopedSession != "" && raw == r.rawSession {
+			return r.scopedSession
+		}
+	case "turn":
+		if r.scopedTurn != "" && raw == r.rawTurn {
+			return r.scopedTurn
+		}
+	case "request":
+		if r.scopedThread != "" && raw == r.rawThread {
+			return r.scopedThread
+		}
+		if r.scopedSession != "" && raw == r.rawSession {
+			return r.scopedSession
+		}
+	case "window":
+		if r.scopedThread != "" && raw == r.rawThread+":0" {
+			return r.scopedThread + ":0"
+		}
+		if r.scopedSession != "" && raw == r.rawSession+":0" {
+			return r.scopedSession + ":0"
+		}
+		// Keep a trailing numeric window suffix (for example "<thread>:0")
+		// while scoping only the identifier in front of it.
+		if idx := strings.LastIndex(raw, ":"); idx > 0 && idx+1 < len(raw) {
+			suffix := raw[idx+1:]
+			if _, err := strconv.Atoi(suffix); err == nil {
+				return scopeCodexAccountIdentityValue(r.account, r.apiKeyID, "window", raw[:idx]) + ":" + suffix
+			}
+		}
+	}
+	return scopeCodexAccountIdentityValue(r.account, r.apiKeyID, kind, raw)
 }
 
 func applyCodexAccountIdentityFields(values map[string]any, account *Account, apiKeyID int64) bool {
 	if values == nil || codexAccountIdentityNamespace(account) == "" {
 		return false
 	}
+	resolver := newCodexIdentityScopeResolver(account, apiKeyID, func(name string) string {
+		value, _ := values[name].(string)
+		return value
+	})
 	changed := false
 	for _, field := range codexAccountIdentityFields {
 		raw, ok := values[field.name].(string)
 		if !ok || strings.TrimSpace(raw) == "" {
 			continue
 		}
-		next := scopeCodexAccountIdentityValue(account, apiKeyID, field.kind, raw)
-		if next != raw {
+		next := resolver.scope(field.name, field.kind, raw)
+		if next != "" && next != raw {
 			values[field.name] = next
 			changed = true
 		}
@@ -270,6 +375,9 @@ func applyCodexAccountIdentityHeaders(headers http.Header, account *Account, api
 	if headers == nil || codexAccountIdentityNamespace(account) == "" {
 		return
 	}
+	resolver := newCodexIdentityScopeResolver(account, apiKeyID, func(name string) string {
+		return headers.Get(name)
+	})
 	for _, field := range codexAccountIdentityFields {
 		// Underscore session/conversation headers are rebuilt separately from the
 		// prompt cache key by each request builder.
@@ -278,7 +386,9 @@ func applyCodexAccountIdentityHeaders(headers http.Header, account *Account, api
 		}
 		raw := strings.TrimSpace(headers.Get(field.name))
 		if raw != "" {
-			headers.Set(field.name, scopeCodexAccountIdentityValue(account, apiKeyID, field.kind, raw))
+			if next := resolver.scope(field.name, field.kind, raw); next != "" {
+				headers.Set(field.name, next)
+			}
 		}
 	}
 	if raw := strings.TrimSpace(headers.Get(openAIWSTurnMetadataHeader)); raw != "" {

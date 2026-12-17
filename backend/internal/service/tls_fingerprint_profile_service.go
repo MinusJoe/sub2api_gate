@@ -75,6 +75,7 @@ func NewTLSFingerprintProfileService(
 	// 因此按既有 SetCodexCanonicalUserAgentResolver 的模式发布进程级 resolver。
 	// wire_gen.go 中本服务先于 OpenAIGatewayService 构造，注册先于任何出站调用发生。
 	SetOpenAITLSProfileResolver(svc.ResolveTLSProfile)
+	SetOpenAIWSTLSProfileResolver(svc.ResolveWSTLSProfile)
 
 	return svc
 }
@@ -200,6 +201,30 @@ func (s *TLSFingerprintProfileService) ResolveTLSProfile(account *Account) *tlsf
 		if p := s.getRandomProfile(); p != nil {
 			return p
 		}
+	}
+	return builtinTLSProfileForPlatform(account)
+}
+
+// ResolveWSTLSProfile 解析 OpenAI WebSocket 建连使用的 TLS Profile。
+// 显式绑定的模板与随机选择沿用 ResolveTLSProfile 的语义；未绑定时 OpenAI
+// 使用官方 WebSocket 握手模板（扩展顺序每次握手随机），而不是 HTTP 的静态模板。
+func (s *TLSFingerprintProfileService) ResolveWSTLSProfile(account *Account) *tlsfingerprint.Profile {
+	if account == nil || !account.IsTLSFingerprintEnabled() {
+		return nil
+	}
+	id := account.GetTLSFingerprintProfileID()
+	if id > 0 {
+		if p := s.GetProfileByID(id); p != nil {
+			return p
+		}
+	}
+	if id == -1 {
+		if p := s.getRandomProfile(); p != nil {
+			return p
+		}
+	}
+	if account.IsOpenAI() {
+		return tlsfingerprint.CodexWebSocketProfile()
 	}
 	return builtinTLSProfileForPlatform(account)
 }

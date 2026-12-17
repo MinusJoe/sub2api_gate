@@ -14,8 +14,9 @@ import (
 type openAITLSProfileResolverFn func(account *Account) *tlsfingerprint.Profile
 
 var (
-	openAITLSProfileResolverMu sync.RWMutex
-	openAITLSProfileResolver   openAITLSProfileResolverFn
+	openAITLSProfileResolverMu   sync.RWMutex
+	openAITLSProfileResolver     openAITLSProfileResolverFn
+	openAIWSTLSProfileResolverFn openAITLSProfileResolverFn
 )
 
 // SetOpenAITLSProfileResolver 发布 OpenAI 出站使用的 TLS Profile 解析器。
@@ -40,6 +41,33 @@ func SetOpenAITLSProfileResolver(resolver func(account *Account) *tlsfingerprint
 		return
 	}
 	openAITLSProfileResolver = openAITLSProfileResolverFn(resolver)
+}
+
+// SetOpenAIWSTLSProfileResolver 发布 OpenAI WebSocket 建连使用的 TLS Profile 解析器。
+// 官方客户端 WebSocket 与 HTTPS 的握手指纹不同（WebSocket 扩展顺序每次随机），
+// 因此 WS 路径不能复用 HTTP 的静态模板。传 nil 表示撤销注册。
+func SetOpenAIWSTLSProfileResolver(resolver func(account *Account) *tlsfingerprint.Profile) {
+	openAITLSProfileResolverMu.Lock()
+	defer openAITLSProfileResolverMu.Unlock()
+	if resolver == nil {
+		openAIWSTLSProfileResolverFn = nil
+		return
+	}
+	openAIWSTLSProfileResolverFn = openAITLSProfileResolverFn(resolver)
+}
+
+// openAIWSTLSProfileFor 返回该账号在 OpenAI WebSocket 建连路径上应使用的 TLS Profile。
+// 语义与 openAITLSProfileFor 一致：解析器未注册、账号为空或未启用指纹时返回 nil。
+func openAIWSTLSProfileFor(account *Account) *tlsfingerprint.Profile {
+	openAITLSProfileResolverMu.RLock()
+	resolver := openAIWSTLSProfileResolverFn
+	openAITLSProfileResolverMu.RUnlock()
+	if resolver == nil || account == nil {
+		return nil
+	}
+	profile := resolver(account)
+	noteOpenAITLSFingerprintApplied(account, profile)
+	return profile
 }
 
 // openAITLSProfileFor 返回该账号在 OpenAI 出站路径上应使用的 TLS Profile。
