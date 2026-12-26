@@ -122,7 +122,7 @@ func captureWireClientHello(t *testing.T, profile *Profile) (ciphers, extensions
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	helloCh := make(chan []byte, 1)
 	go func() {
 		conn, acceptErr := listener.Accept()
@@ -130,7 +130,7 @@ func captureWireClientHello(t *testing.T, profile *Profile) (ciphers, extensions
 			helloCh <- nil
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		header := make([]byte, 5)
 		if _, readErr := io.ReadFull(conn, header); readErr != nil {

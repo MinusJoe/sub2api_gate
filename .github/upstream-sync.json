@@ -1,9 +1,9 @@
 {
   "repository": "Wei-Shaw/sub2api",
-  "version": "0.2.30",
-  "commit": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
-  "previous_commit": "b0d97176144fddc6e860a011bb43e10397650165",
-  "method": "Three-way source merge of checksum-verified upstream changes from Sub2API v0.2.29 through v0.2.30.",
+  "version": "0.2.32",
+  "commit": "998890b2d8841464191cea06a297b27d39adb2f6",
+  "previous_commit": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+  "method": "Three-way source merge of checksum-verified upstream changes from Sub2API v0.2.30 through v0.2.32.",
   "development_branch": "dev",
   "customizations": [
     "Current sidebar visibility switches and menu order",
@@ -20,11 +20,13 @@
     "Composite account pools": "Keep upstream cross-platform scheduling and retain the fork's bound-account requirement for OpenAI BPS.",
     "Upstream request transport": "Apply optional Codex zstd and host-specific gzip compression with the fork's per-account TLS overrides and transport reporting.",
     "backend/ent": "Regenerate from merged schema, retaining forced_service_tier and free_openai_ultrafast",
-    "backend/cmd/server/wire_gen.go": "Regenerate dependency injection with billing lane lifecycle",
+    "backend/cmd/server/wire_gen.go": "Regenerate the supervisor lifecycle. Stop periodic jobs at drain start and keep billing and WebSocket services available until cleanup.",
     "OpenAI group tiers": "Independent upstream force_openai_ultrafast flag overrides supported models; preserve fork forced tier fallback and free Ultra Fast billing",
     "backend/internal/repository/scheduler_cache.go": "Align snapshot acceptance with upstream: missing Codex ticket projection fields no longer invalidate snapshots; retain BPS metadata and the projection marker",
     "Codex ticket admission": "Remove ticket-based scheduling and forwarding denial, including lookup failures; retain optional valid ticket injection and real cooldowns. Remove admin admission controls; legacy policy fields are ignored by requests.",
-    "backend/internal/service/api_key_auth_cache_impl.go": "Use v29 for combined upstream and fork group fields",
+    "backend/internal/service/api_key_auth_cache_impl.go": "Use v30 for 8K image pricing and the fork service tier fields.",
+    "OpenAI quota refresh": "Apply revocation handling to explicit admin refreshes with the same credential snapshot used by the quota request. Keep reset authorization and balance safeguards.",
+    "Version badge": "Use boot identifiers for restart detection and retain the independent Sub2API update indicator.",
     "tests": "Adapt upstream Fast flag cases to the fork forced_service_tier contract; preserve independent Ultra Fast scenarios",
     "Account repository": "Merge upstream group metadata sync with fork-managed Codex ticket, credit and account state handling",
     "OpenAI WebSocket pool": "Retain per-account TLS isolation alongside upstream identity header isolation",
@@ -40,12 +42,12 @@
     "OpenAI inflight reservation": "Map upstream ForceOpenAIFast checks to the fork ForcedServiceTier priority contract; retain ForceOpenAIUltrafast and free tier handling",
     "OpenAI handler failover": "Keep the fork BPS binding response and both upstream and fork failure-report skip conditions",
     "Scheduler cache projection": "Include chatgpt_account_id for upstream video_read capability checks while retaining BPS workspace identity and expires_at",
-    "backend/cmd/server/VERSION": "Fork release version 1.1.23"
+    "backend/cmd/server/VERSION": "Fork release version 1.1.24"
   },
   "test_compatibility": [
     "Legacy Redis projection tests verify cold-cache acceptance even when Codex ticket fields are absent, matching upstream v0.2.22 snapshot behavior",
     "Inherited hypothesis tests expect the 0.2.18 default CLI identity",
-    "Protocol catalog fixtures have unique URLs per request even on coarse clocks",
+    "Protocol catalog tests clear cached entries after each request",
     "Stale cooldown fixtures use a distinct reset time even on coarse clocks",
     "Merge the upstream embedded-model client version floor test with the fork version floor tests without a build tag"
   ],
@@ -60,7 +62,7 @@
       "scope": "Kimi-specific authorization and gateway integration only"
     }
   },
-  "sync_date": "2026-12-17",
+  "sync_date": "2026-12-25",
   "previous_conflict_resolution": {
     "README.md": "Retain fork documentation; update source version and image output guidance",
     "backend/cmd/server/VERSION": "Fork release version 1.1.14",
@@ -72,5 +74,5 @@
     "backend/internal/service/openai_bps_gateway.go": "Carry validated upstream cache-write TTL buckets into BPS billing",
     "backend/migrations": "Retain exact upstream filenames and checksums; migration identity uses the full filename"
   },
-  "release_version": "1.1.23"
+  "release_version": "1.1.24"
 }

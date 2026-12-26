@@ -58,7 +58,9 @@ func TestCodexAccountIdentityPreservesOfficialSessionRelationships(t *testing.T)
 	require.Equal(t, scopedTurn, scopedRootTurn, "root turn 的 root_turn_id 必须与 turn_id 一致")
 
 	var scopedEmbedded map[string]any
-	require.NoError(t, json.Unmarshal([]byte(values["x-codex-turn-metadata"].(string)), &scopedEmbedded))
+	turnMetadata, ok := values["x-codex-turn-metadata"].(string)
+	require.True(t, ok)
+	require.NoError(t, json.Unmarshal([]byte(turnMetadata), &scopedEmbedded))
 	require.Equal(t, scopedSession, scopedEmbedded["session_id"])
 	require.Equal(t, scopedSession, scopedEmbedded["thread_id"])
 	require.Equal(t, scopedTurn, scopedEmbedded["turn_id"])
